@@ -533,3 +533,42 @@ table.data-table { min-width: 600px; }
     gap: 0.5rem;
   }
 }
+/* Forms row: one column on phones, two side by side from tablet width */
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+  margin-bottom: 2rem;
+}
+
+@media (min-width: 768px) {
+  .form-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Tables on phones: each row becomes a stacked block so nothing goes off-screen */
+@media (max-width: 768px) {
+  .data-table thead {
+    display: none;
+  }
+
+  .data-table,
+  .data-table tbody,
+  .data-table tr,
+  .data-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .data-table tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--slate-200);
+  }
+
+  .data-table td {
+    border: none;
+    padding: 0.25rem 0;
+    text-align: left !important;
+  }
+}
