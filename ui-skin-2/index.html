@@ -3,14 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Skin 2 - Patient Chat</title>
+<title>Skin 2 - Patient Chat Preview</title>
 <style>
-  :root { --bg:#f4f7ff; --primary:#4f46e5; --accent:#06b6d4; --ink:#1e293b; --muted:#64748b; }
+  :root { --bg:#f4f7ff; --primary:#4f46e5; --accent:#0e7490; --ink:#1e293b; --muted:#64748b; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--ink); }
   .wrap { max-width:720px; margin:0 auto; padding:1rem; }
   header { background:var(--primary); color:#fff; padding:1rem 1.25rem; border-radius:18px 18px 0 0; }
   header h1 { margin:0; font-size:1.15rem; }
+  header small { opacity:.9; }
   .chat { background:#fff; border-radius:0 0 18px 18px; box-shadow:0 12px 30px rgba(79,70,229,.12); overflow:hidden; }
   .messages { padding:1rem; height:60vh; overflow:auto; display:flex; flex-direction:column; gap:.75rem; }
   .bubble { padding:.8rem 1rem; border-radius:16px; max-width:88%; font-size:.95rem; }
@@ -18,33 +19,72 @@
   .user { background:var(--primary); color:#fff; align-self:flex-end; }
   .source { font-size:.72rem; color:var(--muted); margin-top:.4rem; }
   .chips { display:flex; flex-wrap:wrap; gap:.5rem; padding:0 1rem 1rem; }
-  .chip,.send { min-height:44px; border:0; border-radius:999px; padding:.6rem 1rem; font-size:1rem; }
+  .chip, .send { min-height:44px; border:0; border-radius:999px; padding:.6rem 1rem; font-size:1rem; cursor:pointer; }
   .chip { background:#e0e7ff; color:var(--primary); }
   .send { background:var(--accent); color:#fff; font-weight:700; }
   .inputbar { display:flex; gap:.5rem; padding:1rem; border-top:1px solid #e2e8f0; }
   .inputbar input { flex:1; min-width:0; font-size:16px; min-height:44px; border:1px solid #cbd5e1; border-radius:12px; padding:.6rem .8rem; }
+  .preview-note { font-size:.75rem; color:var(--muted); text-align:center; padding:0 1rem 1rem; }
   @media (min-width:768px){ .wrap{padding:2rem;} .messages{height:65vh;} }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><h1>Sunrise Clinic Assistant</h1><small>Patient FAQ demo - Skin 2</small></header>
+  <header>
+    <h1>Lotus Clinic Care Assistant</h1>
+    <small>Patient: Lily - Skin 2 preview</small>
+  </header>
   <div class="chat">
-    <div class="messages">
-      <div class="bubble bot">Hello Priya! How can I help you today?<div class="source">Source: Sunrise FAQ Guide</div></div>
-      <div class="bubble user">What are your opening hours?</div>
-      <div class="bubble bot">We are open Monday to Friday, 9 AM to 6 PM.<div class="source">Source: Clinic timings</div></div>
+    <div class="messages" id="messages">
+      <div class="bubble bot">Hello Lily! How can I help you today?<div class="source">Source: Lotus Clinic Care FAQ Guide</div></div>
     </div>
     <div class="chips">
-      <button class="chip">Opening hours</button>
-      <button class="chip">Parking</button>
-      <button class="chip">Consultation fee</button>
+      <button class="chip" data-q="What are your opening hours?">Opening hours</button>
+      <button class="chip" data-q="Where is the clinic?">Where is the clinic?</button>
+      <button class="chip" data-q="Do you have a pediatrician?">Pediatrician</button>
     </div>
-    <form class="inputbar" onsubmit="return false">
-      <input aria-label="Message" placeholder="Ask a question...">
+    <form class="inputbar" id="askForm">
+      <input id="askInput" aria-label="Message" placeholder="Ask a question about our clinic...">
       <button class="send" type="submit">Send</button>
     </form>
+    <div class="preview-note">Preview only. Answers here are sample text, not live.</div>
   </div>
 </div>
+<script>
+  const messages = document.getElementById('messages');
+  const samples = {
+    'What are your opening hours?': ['Replace with the clinic\'s approved opening hours.', 'Clinic timings'],
+    'Where is the clinic?': ['Replace with the clinic\'s approved address.', 'Clinic location'],
+    'Do you have a pediatrician?': ['Replace with the clinic\'s approved answer.', 'Clinic team']
+  };
+  function addBubble(text, cls, source) {
+    const div = document.createElement('div');
+    div.className = 'bubble ' + cls;
+    div.textContent = text;
+    if (source) {
+      const s = document.createElement('div');
+      s.className = 'source';
+      s.textContent = 'Source: ' + source;
+      div.appendChild(s);
+    }
+    messages.appendChild(div);
+    messages.scrollTop = messages.scrollHeight;
+  }
+  function ask(question) {
+    if (!question) return;
+    addBubble(question, 'user');
+    const [answer, source] = samples[question] || ['Preview only. Connect this skin to the live chat to get real answers.', 'Preview'];
+    setTimeout(() => addBubble(answer, 'bot', source), 300);
+  }
+  document.querySelectorAll('.chip').forEach(btn => {
+    btn.addEventListener('click', () => ask(btn.dataset.q));
+  });
+  document.getElementById('askForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = document.getElementById('askInput');
+    ask(input.value.trim());
+    input.value = '';
+  });
+</script>
 </body>
 </html>
