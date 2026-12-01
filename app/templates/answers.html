@@ -53,6 +53,9 @@
           </div>
           <div style="display: flex; align-items: center; gap: 0.5rem;">
             <span class="badge" style="background: var(--slate-200); color: var(--slate-700);">Kind: {{ item.kind }}</span>
+            {% if item.confidence_pct is defined and item.confidence_pct is not none %}
+              <span class="badge" style="background: var(--primary-light); color: var(--primary-hover);">Confidence: {{ item.confidence_pct }}%</span>
+            {% endif %}
             {% if item.rating %}
               <span class="badge badge-{{ item.rating }}">{{ item.rating }} rating</span>
             {% endif %}

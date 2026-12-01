@@ -432,10 +432,12 @@ async def clinic_settings_page(request: Request, saved: str = "", admin: dict = 
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT phone, emergency_number, opening_time, closing_time FROM clinics WHERE id = %s;",
+                "SELECT phone, emergency_number, opening_time, closing_time, confidence_limit FROM clinics WHERE id = %s;",
                 (clinic_id,),
             )
-            phone, emergency_number, opening_time, closing_time = cur.fetchone()
+            row = cur.fetchone()
+            phone, emergency_number, opening_time, closing_time = row[:4]
+            confidence_limit = row[4] if len(row) > 4 else 70
     embed_script = (
         f'<script src="{settings.APP_BASE_URL.rstrip("/")}/embed.js" '
         f'data-clinic="{clinic["slug"]}" async></script>'
@@ -447,6 +449,7 @@ async def clinic_settings_page(request: Request, saved: str = "", admin: dict = 
         "emergency_number": emergency_number,
         "opening_time": opening_time.strftime("%H:%M") if opening_time else "",
         "closing_time": closing_time.strftime("%H:%M") if closing_time else "",
+        "confidence_limit": confidence_limit,
         "embed_script": embed_script,
         "saved": saved == "1",
         "active_page": "settings",
@@ -459,6 +462,7 @@ async def save_clinic_settings(
     emergency_number: str = Form(""),
     opening_time: str = Form(""),
     closing_time: str = Form(""),
+    confidence_limit: Optional[str] = Form(None),
     admin: dict = Depends(require_admin),
 ):
     clinic = _get_admin_clinic(admin)
@@ -483,12 +487,26 @@ async def save_clinic_settings(
         except ValueError:
             raise HTTPException(status_code=400, detail="Closing time must be in HH:MM format.")
 
+    parsed_confidence = None
+    if isinstance(confidence_limit, str) and confidence_limit.strip() != "":
+        try:
+            parsed_confidence = int(confidence_limit)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Confidence limit must be a whole number.")
+        if not 0 <= parsed_confidence <= 100:
+            raise HTTPException(status_code=400, detail="Confidence limit must be between 0 and 100.")
+
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "UPDATE clinics SET phone = %s, emergency_number = %s, opening_time = %s, closing_time = %s WHERE id = %s;",
                 (phone, emergency_number, parsed_opening, parsed_closing, clinic_id),
             )
+            if parsed_confidence is not None:
+                cur.execute(
+                    "UPDATE clinics SET confidence_limit = %s WHERE id = %s;",
+                    (parsed_confidence, clinic_id),
+                )
     return RedirectResponse(url="/admin/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER)
 @app.post("/admin/pending/{id}/reply")
 async def reply_pending(
@@ -520,7 +538,7 @@ async def answers_page(request: Request, admin: dict = Depends(require_admin)):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT a.id, a.text, a.kind, a.source_title, a.created_at, q.text,
-                       rt.admin_rating, rt.patient_good, rt.patient_bad
+                       rt.admin_rating, rt.patient_good, rt.patient_bad, a.confidence
                 FROM answers a
                 JOIN questions q ON a.question_id = q.id
                 LEFT JOIN LATERAL (
@@ -546,7 +564,8 @@ async def answers_page(request: Request, admin: dict = Depends(require_admin)):
                     "question_text": mask_contacts(r[5]),
                     "rating": r[6],
                     "patient_good": r[7],
-                    "patient_bad": r[8]
+                    "patient_bad": r[8],
+                    "confidence_pct": round(float(r[9]) * 100) if r[9] is not None else None
                 }
                 for r in rows
             ]
@@ -582,7 +601,7 @@ async def ask_again_endpoint(request: Request, id: str, admin: dict = Depends(re
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT a.id, a.text, a.kind, a.source_title, a.created_at, q.text,
-                       rt.admin_rating, rt.patient_good, rt.patient_bad
+                       rt.admin_rating, rt.patient_good, rt.patient_bad, a.confidence
                 FROM answers a
                 JOIN questions q ON a.question_id = q.id
                 LEFT JOIN LATERAL (
@@ -608,7 +627,8 @@ async def ask_again_endpoint(request: Request, id: str, admin: dict = Depends(re
                     "question_text": mask_contacts(r[5]),
                     "rating": r[6],
                     "patient_good": r[7],
-                    "patient_bad": r[8]
+                    "patient_bad": r[8],
+                    "confidence_pct": round(float(r[9]) * 100) if r[9] is not None else None
                 }
                 for r in rows
             ]

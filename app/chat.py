@@ -13,6 +13,7 @@ from app.rag import answer_question, FALLBACK_MESSAGE, mentions_urgent_symptom
 from app.privacy import mask_contacts
 from app.jobs import enqueue_job
 from app.learning import BAD_REASONS
+from app.confidence import get_confidence_limit, apply_confidence_limit
 
 logger = logging.getLogger("clinic_faq.chat")
 router = APIRouter()
@@ -120,6 +121,7 @@ async def handle_patient_message(request: Request, slug: str):
 
     # Run RAG pipeline
     result = answer_question(clinic_id, question_text)
+    result = apply_confidence_limit(result, get_confidence_limit(clinic_id))
     is_urgent = mentions_urgent_symptom(question_text)
     is_fallback = result["kind"] == "fallback" or result["answer"] == FALLBACK_MESSAGE
     question_status = "pending" if is_fallback else "answered"

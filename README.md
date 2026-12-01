@@ -292,6 +292,7 @@ Update 13: A weekly Monday email gives each clinic bot answers, Pending count, u
 Update 14: Mobile-first layout with 768px and 1024px breakpoints, 44px buttons and scrollable tables.
 Update 15: Two static UI skins are available for interviews, separate from the live app.
 Update 16: Bad answers require a reason (wrong, incomplete or unclear), and Analytics shows a count for each reason.
+Update 17: Each answer shows a 0-100 confidence score, and Settings sets a per-clinic limit (default 70) below which the answer goes to Pending.
 
 ## 7. Documentation
 - [What broke and how I fixed it](What_Broke_and_How_I_Fixed_Simple.md)

@@ -31,6 +31,12 @@
         <input type="time" name="closing_time" value="{{ closing_time or '' }}"
                style="width:100%;padding:0.6rem;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:1.25rem;box-sizing:border-box;">
 
+        <h2 style="margin-top: 0; font-size: 1.1rem;">Answer confidence limit</h2>
+        <p style="color: #64748b; margin-bottom: 0.75rem;">Answers below this confidence (0-100) go to Pending so the clinic can reply.</p>
+        <label style="display:block;font-weight:600;margin-bottom:0.25rem;">Minimum confidence (%)</label>
+        <input type="number" name="confidence_limit" min="0" max="100" value="{{ confidence_limit if confidence_limit is not none else 70 }}"
+               style="width:100%;padding:0.6rem;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:1.25rem;box-sizing:border-box;">
+
         <button type="submit"
                 style="background:#0d9488;color:#fff;border:none;padding:0.7rem 1.25rem;border-radius:8px;font-weight:600;cursor:pointer;">
             Save settings
