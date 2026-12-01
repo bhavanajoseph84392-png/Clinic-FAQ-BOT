@@ -25,6 +25,7 @@ from app.api_v1 import router as api_router, generate_clinic_api_key
 from app.chat import router as chat_router
 from app.embed import router as embed_router
 from app.privacy import mask_contacts
+from app.scheduled import send_weekly_summary
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -677,6 +678,14 @@ async def analytics_page(request: Request, admin: dict = Depends(require_admin))
         "analytics": data,
         "active_page": "analytics"
     })
+
+
+@app.post("/admin/analytics/send-weekly")
+async def send_weekly_now(admin: dict = Depends(require_admin)):
+    """Send this clinic's weekly summary email now (same content as the Monday cron)."""
+    sent = send_weekly_summary(admin["clinic_id"])
+    result = "sent" if sent else "failed"
+    return RedirectResponse(url=f"/admin/analytics?weekly={result}", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.get("/admin/analytics.csv")
