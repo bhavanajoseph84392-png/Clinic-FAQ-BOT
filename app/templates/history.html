@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Change History - {{ clinic.name }}{% endblock %}
+{% block header_title %}Change History{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">Knowledge and Lesson Changes</h3>
+      <p style="font-size: 0.85rem; color: var(--slate-500); margin-top: 0.2rem;">
+        Undo restores the previous content and records the restore as a new history entry.
+      </p>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>Item</th>
+          <th>Action</th>
+          <th>Before</th>
+          <th>After</th>
+          <th>By</th>
+          <th style="text-align: right;">Undo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if changes %}
+          {% for c in changes %}
+          <tr>
+            <td style="font-size: 0.85rem; color: var(--slate-500); white-space: nowrap;">{{ c.created_at }}</td>
+            <td>
+              <div style="font-weight: 600; max-width: 240px;">{{ c.label }}</div>
+              <div style="font-size: 0.75rem; color: var(--slate-400); text-transform: uppercase;">{{ c.entity_type }}</div>
+            </td>
+            <td>
+              <span class="badge {{ 'badge-ready' if c.action == 'undo' else 'badge-queued' }}">{{ c.action }}</span>
+            </td>
+            <td style="font-size: 0.85rem; max-width: 260px; color: var(--slate-600);">{{ c.before_summary }}</td>
+            <td style="font-size: 0.85rem; max-width: 260px; color: var(--slate-800);">{{ c.after_summary }}</td>
+            <td style="font-size: 0.85rem; color: var(--slate-500);">{{ c.changed_by }}</td>
+            <td style="text-align: right;">
+              {% if c.can_undo %}
+              <form method="POST" action="/admin/history/{{ c.id }}/undo" style="display: inline;"
+                    onsubmit="return confirm('Restore this previous version?');">
+                <button type="submit" class="btn btn-secondary btn-sm">Undo</button>
+              </form>
+              {% else %}
+              <span style="font-size: 0.8rem; color: var(--slate-400);">-</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="7" style="text-align: center; color: var(--slate-400); padding: 3rem;">
+              No changes recorded yet. Edits, toggles, and deletes of knowledge items or lessons appear here.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

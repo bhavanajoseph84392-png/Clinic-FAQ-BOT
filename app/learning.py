@@ -4,6 +4,7 @@ from app.db import tenant_tx
 from app.jobs import enqueue_job
 from app.rag import answer_question
 from app.privacy import mask_contacts
+from app.history import record_change
 
 logger = logging.getLogger("clinic_faq.learning")
 
@@ -97,17 +98,62 @@ def list_lessons(clinic_id: str) -> List[Dict[str, Any]]:
                 for r in rows
             ]
 
+def _lesson_state(row) -> Dict[str, Any]:
+    return {
+        "question_text": row[0],
+        "bad_answer": row[1],
+        "correct_answer": row[2],
+        "comment": row[3],
+        "enabled": bool(row[4]),
+    }
+
 def toggle_lesson(clinic_id: str, lesson_id: str, enabled: bool) -> bool:
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
+            cur.execute("""
+                SELECT question_text, bad_answer, correct_answer, comment, enabled
+                FROM lessons
+                WHERE id = %s AND clinic_id = %s;
+            """, (lesson_id, clinic_id))
+            row = cur.fetchone()
+            if not row:
+                return False
+
+            before_state = _lesson_state(row)
+            after_state = dict(before_state)
+            after_state["enabled"] = enabled
+
             cur.execute("UPDATE lessons SET enabled = %s WHERE id = %s AND clinic_id = %s RETURNING id;", (enabled, lesson_id, clinic_id))
-            return cur.fetchone() is not None
+            if not cur.fetchone():
+                return False
+
+            record_change(
+                conn, clinic_id, "lesson", lesson_id, "toggle",
+                before_state, after_state,
+            )
+            return True
 
 def delete_lesson(clinic_id: str, lesson_id: str) -> bool:
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
+            cur.execute("""
+                SELECT question_text, bad_answer, correct_answer, comment, enabled
+                FROM lessons
+                WHERE id = %s AND clinic_id = %s;
+            """, (lesson_id, clinic_id))
+            row = cur.fetchone()
+            if not row:
+                return False
+
             cur.execute("DELETE FROM lessons WHERE id = %s AND clinic_id = %s RETURNING id;", (lesson_id, clinic_id))
-            return cur.fetchone() is not None
+            if not cur.fetchone():
+                return False
+
+            record_change(
+                conn, clinic_id, "lesson", lesson_id, "delete",
+                _lesson_state(row), None,
+            )
+            return True
 
 def ask_again(clinic_id: str, old_answer_id: str) -> Dict[str, Any]:
     with tenant_tx(clinic_id) as conn:

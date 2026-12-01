@@ -28,6 +28,7 @@ from app.privacy import mask_contacts
 from app.validation import is_valid_email
 from app.scheduled import send_weekly_summary
 from app.appointments import list_appointments, confirm_appointment
+from app.history import record_change, list_changes, undo_change
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -373,14 +374,30 @@ async def edit_knowledge(
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT is_locked FROM knowledge_items WHERE id = %s AND clinic_id = %s;",
+                "SELECT type, title, body, file_name, is_locked FROM knowledge_items WHERE id = %s AND clinic_id = %s;",
                 (id, clinic_id),
             )
             existing = cur.fetchone()
             if not existing:
                 raise HTTPException(status_code=404, detail="Knowledge item not found")
-            if (admin.get("role") or "owner") != "owner" and existing[0]:
+            before_locked = bool(existing[4] if len(existing) > 4 else existing[0])
+            if (admin.get("role") or "owner") != "owner" and before_locked:
                 raise HTTPException(status_code=403, detail="Receptionists cannot edit locked answers.")
+
+            before_state = {
+                "type": existing[0] if len(existing) > 4 else "text",
+                "title": existing[1] if len(existing) > 4 else None,
+                "body": existing[2] if len(existing) > 4 else None,
+                "file_name": existing[3] if len(existing) > 4 else None,
+                "is_locked": before_locked,
+            }
+            after_state = {
+                "type": before_state["type"],
+                "title": title.strip(),
+                "body": body.strip(),
+                "file_name": before_state["file_name"],
+                "is_locked": is_locked == "on",
+            }
 
             cur.execute("""
                 UPDATE knowledge_items
@@ -392,6 +409,12 @@ async def edit_knowledge(
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Knowledge item not found")
 
+            record_change(
+                conn, clinic_id, "knowledge", id, "edit",
+                before_state, after_state,
+                admin.get("email") or admin.get("name"),
+            )
+
     enqueue_job(clinic_id, "process_item", {"item_id": id})
     return RedirectResponse(url="/admin/knowledge", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -400,9 +423,31 @@ async def delete_knowledge(id: str, admin: dict = Depends(require_admin)):
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
+            cur.execute("""
+                SELECT type, title, body, file_name, is_locked
+                FROM knowledge_items
+                WHERE id = %s AND clinic_id = %s;
+            """, (id, clinic_id))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Knowledge item not found")
+
             cur.execute("DELETE FROM knowledge_items WHERE id = %s AND clinic_id = %s RETURNING id;", (id, clinic_id))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Knowledge item not found")
+
+            record_change(
+                conn, clinic_id, "knowledge", id, "delete",
+                {
+                    "type": existing[0],
+                    "title": existing[1],
+                    "body": existing[2],
+                    "file_name": existing[3],
+                    "is_locked": bool(existing[4]),
+                },
+                None,
+                admin.get("email") or admin.get("name"),
+            )
     return RedirectResponse(url="/admin/knowledge", status_code=status.HTTP_303_SEE_OTHER)
 
 # ----------------- Pending Questions -----------------
@@ -792,6 +837,31 @@ async def analytics_csv(admin: dict = Depends(require_admin)):
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="analytics.csv"'},
     )
+
+
+# ----------------- Change History -----------------
+
+@app.get("/admin/history", response_class=HTMLResponse)
+async def history_page(request: Request, admin: dict = Depends(require_admin)):
+    clinic = _get_admin_clinic(admin)
+    clinic_id = clinic["id"]
+    changes = list_changes(clinic_id)
+    return templates.TemplateResponse("history.html", {
+        "request": request,
+        "clinic": clinic,
+        "changes": changes,
+        "active_page": "history"
+    })
+
+
+@app.post("/admin/history/{id}/undo")
+async def undo_history(id: str, admin: dict = Depends(require_admin)):
+    clinic_id = admin["clinic_id"]
+    try:
+        undo_change(clinic_id, id, admin.get("email") or admin.get("name"))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Change not found or cannot be undone")
+    return RedirectResponse(url="/admin/history", status_code=status.HTTP_303_SEE_OTHER)
 
 
 # ----------------- API Keys & Webhooks -----------------
