@@ -3,7 +3,11 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
+import app.auth
 import app.history as history
+import app.main
 
 
 class FakeCursor:
@@ -281,3 +285,201 @@ def test_change_history_migration_has_tenant_isolation_and_states():
     assert "after_state jsonb" in migration
     assert "ENABLE ROW LEVEL SECURITY" in migration
     assert "GRANT SELECT, INSERT ON change_history TO app_user" in migration
+
+
+class MemoryDB:
+    def __init__(self):
+        self.clinics = []
+        self.knowledge_items = []
+        self.change_history = []
+
+
+class MemoryCursor:
+    def __init__(self, db):
+        self.db = db
+        self._result = None
+
+    def execute(self, sql, params=None):
+        params = params or ()
+        sql_norm = " ".join(sql.split()).lower()
+        self._result = None
+
+        if "from change_history h" in sql_norm and "join knowledge_items k" in sql_norm:
+            history_id, clinic_id = params[0], params[1]
+            for change in self.db.change_history:
+                if (
+                    str(change["id"]) == str(history_id)
+                    and str(change["clinic_id"]) == str(clinic_id)
+                    and change["entity_type"] == "knowledge"
+                ):
+                    for item in self.db.knowledge_items:
+                        if (
+                            str(item["id"]) == str(change["entity_id"])
+                            and str(item["clinic_id"]) == str(clinic_id)
+                        ):
+                            self._result = (item["is_locked"],)
+                            return
+            return
+
+        if sql_norm.startswith("select entity_type, entity_id, before_state from change_history"):
+            history_id, clinic_id = params[0], params[1]
+            for change in self.db.change_history:
+                if str(change["id"]) == str(history_id) and str(change["clinic_id"]) == str(clinic_id):
+                    self._result = (
+                        change["entity_type"],
+                        str(change["entity_id"]),
+                        json.dumps(change["before_state"]),
+                    )
+                    return
+            return
+
+        if sql_norm.startswith("select id, type, title, body, file_name, is_locked, status from knowledge_items"):
+            entity_id, clinic_id = params[0], params[1]
+            for item in self.db.knowledge_items:
+                if str(item["id"]) == str(entity_id) and str(item["clinic_id"]) == str(clinic_id):
+                    self._result = (
+                        item["id"],
+                        item["type"],
+                        item["title"],
+                        item["body"],
+                        item["file_name"],
+                        item["is_locked"],
+                        item["status"],
+                    )
+                    return
+            return
+
+        if sql_norm.startswith("update knowledge_items"):
+            entity_id, clinic_id = params[5], params[6]
+            for item in self.db.knowledge_items:
+                if str(item["id"]) == str(entity_id) and str(item["clinic_id"]) == str(clinic_id):
+                    item["type"] = params[0]
+                    item["title"] = params[1]
+                    item["body"] = params[2]
+                    item["file_name"] = params[3]
+                    item["is_locked"] = params[4]
+                    item["status"] = "processing"
+            return
+
+        if sql_norm.startswith("insert into knowledge_items"):
+            self.db.knowledge_items.append({
+                "id": params[0],
+                "clinic_id": params[1],
+                "type": params[2],
+                "title": params[3],
+                "body": params[4],
+                "file_name": params[5],
+                "is_locked": params[6],
+                "status": "processing",
+            })
+            return
+
+        if sql_norm.startswith("insert into change_history"):
+            self.db.change_history.append({
+                "clinic_id": params[0],
+                "entity_type": params[1],
+                "entity_id": params[2],
+                "action": params[3],
+                "before_state": json.loads(params[4]) if params[4] else None,
+                "after_state": json.loads(params[5]) if params[5] else None,
+                "changed_by": params[6],
+            })
+            self._result = ("history-undo-1",)
+            return
+
+    def fetchone(self):
+        return self._result
+
+    def fetchall(self):
+        return []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class MemoryConnection:
+    def __init__(self, db):
+        self.db = db
+
+    def cursor(self):
+        return MemoryCursor(self.db)
+
+
+def test_receptionist_cannot_undo_change_to_locked_answer(monkeypatch):
+    clinic_id = "clinic-1"
+    item_id = "item-1"
+    history_id = "history-1"
+
+    db = MemoryDB()
+    db.clinics.append({
+        "id": clinic_id,
+        "name": "Test Clinic",
+        "slug": "test-clinic",
+        "contact_email": "owner@example.com",
+    })
+    db.knowledge_items.append({
+        "id": item_id,
+        "clinic_id": clinic_id,
+        "type": "text",
+        "title": "Locked answer",
+        "body": "Always open 9-5.",
+        "file_name": None,
+        "is_locked": True,
+        "status": "ready",
+    })
+    db.change_history.append({
+        "id": history_id,
+        "clinic_id": clinic_id,
+        "entity_type": "knowledge",
+        "entity_id": item_id,
+        "action": "edit",
+        "before_state": {
+            "type": "text",
+            "title": "Locked answer",
+            "body": "Old body",
+            "file_name": None,
+            "is_locked": True,
+        },
+        "after_state": {
+            "type": "text",
+            "title": "Locked answer",
+            "body": "Always open 9-5.",
+            "file_name": None,
+            "is_locked": True,
+        },
+        "changed_by": "owner@example.com",
+    })
+
+    @contextlib.contextmanager
+    def fake_tenant_tx(_clinic_id):
+        yield MemoryConnection(db)
+
+    monkeypatch.setattr(app.main, "tenant_tx", fake_tenant_tx)
+    monkeypatch.setattr(history, "tenant_tx", fake_tenant_tx)
+    monkeypatch.setattr(history, "enqueue_job", lambda *args, **kwargs: None)
+
+    client = TestClient(app.main.app)
+
+    def sign_in(*, admin_id, email, role):
+        client.cookies.set(
+            app.auth.COOKIE_NAME,
+            app.auth.create_admin_session_cookie_value(admin_id, clinic_id, email, role),
+        )
+
+    sign_in(admin_id="receptionist-1", email="receptionist@example.com", role="receptionist")
+    receptionist_response = client.post(
+        f"/admin/history/{history_id}/undo", follow_redirects=False
+    )
+
+    assert receptionist_response.status_code == 403
+    assert receptionist_response.json()["detail"] == "Receptionists cannot undo changes to locked answers."
+
+    sign_in(admin_id="owner-1", email="owner@example.com", role="owner")
+    owner_response = client.post(
+        f"/admin/history/{history_id}/undo", follow_redirects=False
+    )
+
+    assert owner_response.status_code != 403
