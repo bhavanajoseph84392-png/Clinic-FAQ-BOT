@@ -9,6 +9,7 @@ from app.auth import hash_token
 from app.db import get_db, tenant_tx
 from app.tenancy import resolve_api_key_clinic
 from app.rag import answer_question, FALLBACK_MESSAGE
+from app.confidence import get_confidence_limit, apply_confidence_limit
 
 logger = logging.getLogger("clinic_faq.api")
 router = APIRouter(prefix="/api/v1", tags=["Clinic FAQ Public API"])
@@ -88,6 +89,7 @@ async def ask_endpoint(payload: AskRequest, request: Request, authorization: Opt
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
     result = answer_question(clinic_id, question_text)
+    result = apply_confidence_limit(result, get_confidence_limit(clinic_id))
     is_fallback = result["kind"] == "fallback" or result["answer"] == FALLBACK_MESSAGE
     q_status = "pending" if is_fallback else "answered"
 

@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import get_db, tenant_tx, get_pool, close_pool
 from app.auth import (
     hash_password, verify_password, create_admin_session_cookie_value,
-    require_admin, get_current_admin_optional, COOKIE_NAME, SESSION_MAX_AGE
+    require_admin, require_owner, get_current_admin_optional, COOKIE_NAME, SESSION_MAX_AGE
 )
 from app.tenancy import resolve_clinic_by_slug, resolve_patient_session
 from app.knowledge import extract_text_from_pdf, chunk_text, chunk_price_list
@@ -25,7 +25,10 @@ from app.api_v1 import router as api_router, generate_clinic_api_key
 from app.chat import router as chat_router
 from app.embed import router as embed_router
 from app.privacy import mask_contacts
+from app.validation import is_valid_email
 from app.scheduled import send_weekly_summary
+from app.appointments import list_appointments, confirm_appointment
+from app.history import record_change, list_changes, undo_change
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -179,7 +182,7 @@ async def login_post(
 
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, clinic_id, email, password_hash FROM admin_by_email(%s);", (email,))
+            cur.execute("SELECT id, clinic_id, email, password_hash, role FROM admin_by_email(%s);", (email,))
             user = cur.fetchone()
 
     if not user or not verify_password(user[3], password):
@@ -188,7 +191,8 @@ async def login_post(
 
     clear_login_attempts(email)
     admin_id, clinic_id, user_email = user[0], user[1], user[2]
-    session_cookie = create_admin_session_cookie_value(admin_id, clinic_id, user_email)
+    role = user[4] if len(user) > 4 and user[4] else "owner"
+    session_cookie = create_admin_session_cookie_value(admin_id, clinic_id, user_email, role)
     redirect = RedirectResponse(url="/admin", status_code=status.HTTP_303_SEE_OTHER)
     redirect.set_cookie(COOKIE_NAME, session_cookie, max_age=SESSION_MAX_AGE, httponly=True, samesite="lax", secure=settings.COOKIE_SECURE)
     return redirect
@@ -215,7 +219,8 @@ def _get_admin_clinic(admin: dict) -> dict:
                 "slug": row[2],
                 "contact_email": row[3],
                 "webhook_url": row[4],
-                "webhook_secret": row[5]
+                "webhook_secret": row[5],
+                "role": admin.get("role", "owner")
             }
 
 # ----------------- Admin Dashboard -----------------
@@ -368,6 +373,32 @@ async def edit_knowledge(
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "SELECT type, title, body, file_name, is_locked FROM knowledge_items WHERE id = %s AND clinic_id = %s;",
+                (id, clinic_id),
+            )
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Knowledge item not found")
+            before_locked = bool(existing[4] if len(existing) > 4 else existing[0])
+            if (admin.get("role") or "owner") != "owner" and before_locked:
+                raise HTTPException(status_code=403, detail="Receptionists cannot edit locked answers.")
+
+            before_state = {
+                "type": existing[0] if len(existing) > 4 else "text",
+                "title": existing[1] if len(existing) > 4 else None,
+                "body": existing[2] if len(existing) > 4 else None,
+                "file_name": existing[3] if len(existing) > 4 else None,
+                "is_locked": before_locked,
+            }
+            after_state = {
+                "type": before_state["type"],
+                "title": title.strip(),
+                "body": body.strip(),
+                "file_name": before_state["file_name"],
+                "is_locked": is_locked == "on",
+            }
+
             cur.execute("""
                 UPDATE knowledge_items
                 SET title = %s, body = %s, status = 'processing', error_message = NULL, updated_at = now(),
@@ -378,6 +409,12 @@ async def edit_knowledge(
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Knowledge item not found")
 
+            record_change(
+                conn, clinic_id, "knowledge", id, "edit",
+                before_state, after_state,
+                admin.get("email") or admin.get("name"),
+            )
+
     enqueue_job(clinic_id, "process_item", {"item_id": id})
     return RedirectResponse(url="/admin/knowledge", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -386,9 +423,31 @@ async def delete_knowledge(id: str, admin: dict = Depends(require_admin)):
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
+            cur.execute("""
+                SELECT type, title, body, file_name, is_locked
+                FROM knowledge_items
+                WHERE id = %s AND clinic_id = %s;
+            """, (id, clinic_id))
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Knowledge item not found")
+
             cur.execute("DELETE FROM knowledge_items WHERE id = %s AND clinic_id = %s RETURNING id;", (id, clinic_id))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Knowledge item not found")
+
+            record_change(
+                conn, clinic_id, "knowledge", id, "delete",
+                {
+                    "type": existing[0],
+                    "title": existing[1],
+                    "body": existing[2],
+                    "file_name": existing[3],
+                    "is_locked": bool(existing[4]),
+                },
+                None,
+                admin.get("email") or admin.get("name"),
+            )
     return RedirectResponse(url="/admin/knowledge", status_code=status.HTTP_303_SEE_OTHER)
 
 # ----------------- Pending Questions -----------------
@@ -426,16 +485,18 @@ async def pending_csv(status: str = "pending", admin: dict = Depends(require_adm
 
 
 @app.get("/admin/settings", response_class=HTMLResponse)
-async def clinic_settings_page(request: Request, saved: str = "", admin: dict = Depends(require_admin)):
+async def clinic_settings_page(request: Request, saved: str = "", error: str = "", admin: dict = Depends(require_owner)):
     clinic = _get_admin_clinic(admin)
     clinic_id = clinic["id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT phone, emergency_number, opening_time, closing_time FROM clinics WHERE id = %s;",
+                "SELECT phone, emergency_number, opening_time, closing_time, confidence_limit FROM clinics WHERE id = %s;",
                 (clinic_id,),
             )
-            phone, emergency_number, opening_time, closing_time = cur.fetchone()
+            row = cur.fetchone()
+            phone, emergency_number, opening_time, closing_time = row[:4]
+            confidence_limit = row[4] if len(row) > 4 else 70
     embed_script = (
         f'<script src="{settings.APP_BASE_URL.rstrip("/")}/embed.js" '
         f'data-clinic="{clinic["slug"]}" async></script>'
@@ -447,8 +508,10 @@ async def clinic_settings_page(request: Request, saved: str = "", admin: dict = 
         "emergency_number": emergency_number,
         "opening_time": opening_time.strftime("%H:%M") if opening_time else "",
         "closing_time": closing_time.strftime("%H:%M") if closing_time else "",
+        "confidence_limit": confidence_limit,
         "embed_script": embed_script,
         "saved": saved == "1",
+        "error": error,
         "active_page": "settings",
     })
 
@@ -459,7 +522,8 @@ async def save_clinic_settings(
     emergency_number: str = Form(""),
     opening_time: str = Form(""),
     closing_time: str = Form(""),
-    admin: dict = Depends(require_admin),
+    confidence_limit: Optional[str] = Form(None),
+    admin: dict = Depends(require_owner),
 ):
     clinic = _get_admin_clinic(admin)
     clinic_id = clinic["id"]
@@ -483,13 +547,55 @@ async def save_clinic_settings(
         except ValueError:
             raise HTTPException(status_code=400, detail="Closing time must be in HH:MM format.")
 
+    parsed_confidence = None
+    if isinstance(confidence_limit, str) and confidence_limit.strip() != "":
+        try:
+            parsed_confidence = int(confidence_limit)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Confidence limit must be a whole number.")
+        if not 0 <= parsed_confidence <= 100:
+            raise HTTPException(status_code=400, detail="Confidence limit must be between 0 and 100.")
+
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "UPDATE clinics SET phone = %s, emergency_number = %s, opening_time = %s, closing_time = %s WHERE id = %s;",
                 (phone, emergency_number, parsed_opening, parsed_closing, clinic_id),
             )
+            if parsed_confidence is not None:
+                cur.execute(
+                    "UPDATE clinics SET confidence_limit = %s WHERE id = %s;",
+                    (parsed_confidence, clinic_id),
+                )
     return RedirectResponse(url="/admin/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/admin/receptionists")
+async def add_receptionist(
+    email: str = Form(...),
+    password: str = Form(...),
+    admin: dict = Depends(require_owner),
+):
+    clinic_id = admin["clinic_id"]
+    email = email.strip().lower()
+    if not is_valid_email(email):
+        return RedirectResponse(url="/admin/settings?error=email", status_code=status.HTTP_303_SEE_OTHER)
+    if len(password) < 8:
+        return RedirectResponse(url="/admin/settings?error=password", status_code=status.HTTP_303_SEE_OTHER)
+
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT admin_email_exists(%s);", (email,))
+            if cur.fetchone()[0]:
+                return RedirectResponse(url="/admin/settings?error=exists", status_code=status.HTTP_303_SEE_OTHER)
+            cur.execute(
+                "SELECT create_receptionist(%s, %s, %s);",
+                (clinic_id, email, hash_password(password)),
+            )
+
+    return RedirectResponse(url="/admin/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER)
+
+
 @app.post("/admin/pending/{id}/reply")
 async def reply_pending(
     id: str,
@@ -509,6 +615,31 @@ async def add_pending_to_knowledge(id: str, admin: dict = Depends(require_admin)
     add_reply_to_knowledge(clinic_id, id)
     return RedirectResponse(url="/admin/knowledge", status_code=status.HTTP_303_SEE_OTHER)
 
+# ----------------- Appointments -----------------
+
+@app.get("/admin/appointments", response_class=HTMLResponse)
+async def appointments_page(request: Request, admin: dict = Depends(require_admin)):
+    clinic = _get_admin_clinic(admin)
+    clinic_id = clinic["id"]
+    appointments = list_appointments(clinic_id)
+    return templates.TemplateResponse("appointments.html", {
+        "request": request,
+        "clinic": clinic,
+        "appointments": appointments,
+        "active_page": "appointments"
+    })
+
+
+@app.post("/admin/appointments/{id}/confirm")
+async def confirm_appointment_endpoint(id: str, admin: dict = Depends(require_admin)):
+    clinic_id = admin["clinic_id"]
+    try:
+        confirm_appointment(clinic_id, id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    return RedirectResponse(url="/admin/appointments", status_code=status.HTTP_303_SEE_OTHER)
+
+
 # ----------------- Answers & Ratings -----------------
 
 @app.get("/admin/answers", response_class=HTMLResponse)
@@ -520,7 +651,7 @@ async def answers_page(request: Request, admin: dict = Depends(require_admin)):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT a.id, a.text, a.kind, a.source_title, a.created_at, q.text,
-                       rt.admin_rating, rt.patient_good, rt.patient_bad
+                       rt.admin_rating, rt.patient_good, rt.patient_bad, a.confidence
                 FROM answers a
                 JOIN questions q ON a.question_id = q.id
                 LEFT JOIN LATERAL (
@@ -546,7 +677,8 @@ async def answers_page(request: Request, admin: dict = Depends(require_admin)):
                     "question_text": mask_contacts(r[5]),
                     "rating": r[6],
                     "patient_good": r[7],
-                    "patient_bad": r[8]
+                    "patient_bad": r[8],
+                    "confidence_pct": round(float(r[9]) * 100) if r[9] is not None else None
                 }
                 for r in rows
             ]
@@ -565,10 +697,11 @@ async def submit_rating(
     value: str = Form(...),
     correct_answer: Optional[str] = Form(None),
     comment: Optional[str] = Form(None),
+    reason: Optional[str] = Form(None),
     admin: dict = Depends(require_admin)
 ):
     clinic_id = admin["clinic_id"]
-    rate_answer(clinic_id, id, value, correct_answer=correct_answer, comment=comment)
+    rate_answer(clinic_id, id, value, correct_answer=correct_answer, comment=comment, reason=reason)
     return RedirectResponse(url="/admin/answers", status_code=status.HTTP_303_SEE_OTHER)
 
 @app.post("/admin/answers/{id}/ask-again", response_class=HTMLResponse)
@@ -581,7 +714,7 @@ async def ask_again_endpoint(request: Request, id: str, admin: dict = Depends(re
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT a.id, a.text, a.kind, a.source_title, a.created_at, q.text,
-                       rt.admin_rating, rt.patient_good, rt.patient_bad
+                       rt.admin_rating, rt.patient_good, rt.patient_bad, a.confidence
                 FROM answers a
                 JOIN questions q ON a.question_id = q.id
                 LEFT JOIN LATERAL (
@@ -607,7 +740,8 @@ async def ask_again_endpoint(request: Request, id: str, admin: dict = Depends(re
                     "question_text": mask_contacts(r[5]),
                     "rating": r[6],
                     "patient_good": r[7],
-                    "patient_bad": r[8]
+                    "patient_bad": r[8],
+                    "confidence_pct": round(float(r[9]) * 100) if r[9] is not None else None
                 }
                 for r in rows
             ]
@@ -705,10 +839,50 @@ async def analytics_csv(admin: dict = Depends(require_admin)):
     )
 
 
+# ----------------- Change History -----------------
+
+@app.get("/admin/history", response_class=HTMLResponse)
+async def history_page(request: Request, admin: dict = Depends(require_admin)):
+    clinic = _get_admin_clinic(admin)
+    clinic_id = clinic["id"]
+    changes = list_changes(clinic_id)
+    return templates.TemplateResponse("history.html", {
+        "request": request,
+        "clinic": clinic,
+        "changes": changes,
+        "active_page": "history"
+    })
+
+
+@app.post("/admin/history/{id}/undo")
+async def undo_history(id: str, admin: dict = Depends(require_admin)):
+    clinic_id = admin["clinic_id"]
+    with tenant_tx(clinic_id) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT k.is_locked
+                FROM change_history h
+                JOIN knowledge_items k
+                  ON k.id = h.entity_id AND k.clinic_id = h.clinic_id
+                WHERE h.id = %s AND h.clinic_id = %s AND h.entity_type = 'knowledge';
+            """, (id, clinic_id))
+            locked_item = cur.fetchone()
+            if locked_item and (admin.get("role") or "owner") != "owner" and locked_item[0]:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Receptionists cannot undo changes to locked answers.",
+                )
+    try:
+        undo_change(clinic_id, id, admin.get("email") or admin.get("name"))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Change not found or cannot be undone")
+    return RedirectResponse(url="/admin/history", status_code=status.HTTP_303_SEE_OTHER)
+
+
 # ----------------- API Keys & Webhooks -----------------
 
 @app.get("/admin/api", response_class=HTMLResponse)
-async def api_page(request: Request, admin: dict = Depends(require_admin)):
+async def api_page(request: Request, admin: dict = Depends(require_owner)):
     clinic = _get_admin_clinic(admin)
     clinic_id = clinic["id"]
 
@@ -747,7 +921,7 @@ async def api_page(request: Request, admin: dict = Depends(require_admin)):
 async def create_api_key_endpoint(
     request: Request,
     name: str = Form(...),
-    admin: dict = Depends(require_admin)
+    admin: dict = Depends(require_owner)
 ):
     clinic_id = admin["clinic_id"]
     raw_key, prefix = generate_clinic_api_key(clinic_id, name.strip())
@@ -768,7 +942,7 @@ async def create_api_key_endpoint(
     })
 
 @app.post("/admin/api/keys/{id}/delete")
-async def revoke_api_key_endpoint(id: str, admin: dict = Depends(require_admin)):
+async def revoke_api_key_endpoint(id: str, admin: dict = Depends(require_owner)):
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
@@ -778,7 +952,7 @@ async def revoke_api_key_endpoint(id: str, admin: dict = Depends(require_admin))
     return RedirectResponse(url="/admin/api", status_code=status.HTTP_303_SEE_OTHER)
 
 @app.delete("/admin/api-keys/{id}")
-async def revoke_api_key_delete(id: str, admin: dict = Depends(require_admin)):
+async def revoke_api_key_delete(id: str, admin: dict = Depends(require_owner)):
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
@@ -791,7 +965,7 @@ async def revoke_api_key_delete(id: str, admin: dict = Depends(require_admin)):
 async def update_webhook(
     webhook_url: Optional[str] = Form(None),
     webhook_secret: Optional[str] = Form(None),
-    admin: dict = Depends(require_admin)
+    admin: dict = Depends(require_owner)
 ):
     clinic_id = admin["clinic_id"]
     if webhook_url and is_private_or_local_url(webhook_url):

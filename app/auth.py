@@ -30,11 +30,12 @@ def hash_token(raw_token: str) -> str:
     """Returns SHA-256 hash of a token or API key."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
-def create_admin_session_cookie_value(admin_id: str, clinic_id: str, email: str) -> str:
+def create_admin_session_cookie_value(admin_id: str, clinic_id: str, email: str, role: str = "owner") -> str:
     return serializer.dumps({
         "admin_id": str(admin_id),
         "clinic_id": str(clinic_id),
-        "email": email
+        "email": email,
+        "role": role
     })
 
 def decode_admin_session(token: str) -> Optional[Dict[str, Any]]:
@@ -69,5 +70,15 @@ async def require_admin(request: Request) -> Dict[str, Any]:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Admin authentication required"
+        )
+    admin.setdefault("role", "owner")
+    return admin
+
+
+async def require_owner(admin: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    if (admin.get("role") or "owner") != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Clinic owner access required"
         )
     return admin

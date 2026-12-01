@@ -12,9 +12,22 @@ from app.tenancy import resolve_clinic_by_slug, resolve_patient_session
 from app.rag import answer_question, FALLBACK_MESSAGE, mentions_urgent_symptom
 from app.privacy import mask_contacts
 from app.jobs import enqueue_job
+from app.learning import BAD_REASONS
+from app.confidence import get_confidence_limit, apply_confidence_limit
+from app.appointments import is_booking_request, start_booking, handle_booking_message
 
 logger = logging.getLogger("clinic_faq.chat")
 router = APIRouter()
+
+
+def _booking_response(result: Dict[str, Any]) -> JSONResponse:
+    return JSONResponse({
+        "question_id": None,
+        "answer_id": None,
+        "text": result["answer"],
+        "kind": result["kind"],
+        "source": result["source_title"],
+    })
 
 
 def alert_clinic_urgent(clinic, session, clinic_id, question_id, question_text):
@@ -115,10 +128,20 @@ async def handle_patient_message(request: Request, slug: str):
     if not question_text:
         return JSONResponse(status_code=400, content={"error": "Question cannot be empty"})
 
+    wants_booking = is_booking_request(question_text)
+    if session.get("booking_state") or wants_booking:
+        booking_result = handle_booking_message(clinic_id, session, question_text)
+        if booking_result:
+            return _booking_response(booking_result)
+
+    if wants_booking:
+        return _booking_response(start_booking(clinic_id, session["id"]))
+
     stored_text = mask_contacts(question_text)
 
     # Run RAG pipeline
     result = answer_question(clinic_id, question_text)
+    result = apply_confidence_limit(result, get_confidence_limit(clinic_id))
     is_urgent = mentions_urgent_symptom(question_text)
     is_fallback = result["kind"] == "fallback" or result["answer"] == FALLBACK_MESSAGE
     question_status = "pending" if is_fallback else "answered"
@@ -187,10 +210,12 @@ async def submit_patient_rating(request: Request, slug: str, answer_id: str):
         data = await request.json()
         value = str(data.get("value", "")).strip().lower()
         comment = data.get("comment")
+        reason = data.get("reason")
     else:
         form = await request.form()
         value = str(form.get("value", "")).strip().lower()
         comment = form.get("comment")
+        reason = form.get("reason")
 
     if value not in ("good", "bad"):
         raise HTTPException(status_code=400, detail="Rating value must be 'good' or 'bad'")
@@ -198,6 +223,10 @@ async def submit_patient_rating(request: Request, slug: str, answer_id: str):
     comment = comment.strip() if isinstance(comment, str) and comment.strip() else None
     if value == "bad" and not comment:
         comment = "Patient marked this answer as not helpful"
+
+    reason = reason.strip().lower() if isinstance(reason, str) else None
+    if value == "bad" and reason not in BAD_REASONS:
+        reason = None
 
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
@@ -221,5 +250,11 @@ async def submit_patient_rating(request: Request, slug: str, answer_id: str):
                 VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (answer_id, session_id) WHERE session_id IS NOT NULL DO NOTHING;
             """, (clinic_id, answer_id, session_id, value, comment))
+
+            if value == "bad" and reason:
+                cur.execute("""
+                    UPDATE ratings SET bad_reason = %s
+                    WHERE clinic_id = %s AND answer_id = %s AND session_id = %s;
+                """, (reason, clinic_id, answer_id, session_id))
 
     return HTMLResponse("Thanks")

@@ -53,6 +53,9 @@
           </div>
           <div style="display: flex; align-items: center; gap: 0.5rem;">
             <span class="badge" style="background: var(--slate-200); color: var(--slate-700);">Kind: {{ item.kind }}</span>
+            {% if item.confidence_pct is defined and item.confidence_pct is not none %}
+              <span class="badge" style="background: var(--primary-light); color: var(--primary-hover);">Confidence: {{ item.confidence_pct }}%</span>
+            {% endif %}
             {% if item.rating %}
               <span class="badge badge-{{ item.rating }}">{{ item.rating }} rating</span>
             {% endif %}
@@ -100,6 +103,14 @@
           <h5 style="font-weight: 700; color: var(--danger); font-size: 0.9rem; margin-bottom: 0.5rem;">Create Lesson from Bad Answer</h5>
           <form method="POST" action="/admin/answers/{{ item.id }}/rating">
             <input type="hidden" name="value" value="bad">
+            <div class="form-group" style="margin-bottom: 0.75rem;">
+              <label class="form-label" style="font-size: 0.8rem;">Reason this answer is bad:</label>
+              <select name="reason" class="form-control" required>
+                <option value="wrong">Wrong</option>
+                <option value="incomplete">Incomplete</option>
+                <option value="unclear">Unclear</option>
+              </select>
+            </div>
             <div class="form-group" style="margin-bottom: 0.75rem;">
               <label class="form-label" style="font-size: 0.8rem;">Correct Answer (used directly for future matching questions):</label>
               <textarea name="correct_answer" class="form-control" rows="2" placeholder="e.g. Yes, Dr. Sarah Jenkins is available on Tuesdays and Thursdays from 9am to 2pm."></textarea>

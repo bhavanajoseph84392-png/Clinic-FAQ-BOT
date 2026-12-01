@@ -72,17 +72,25 @@
   function ask(question) {
     if (!question) return;
     addBubble(question, 'user');
-    const [answer, source] = samples[question] || ['Preview only. Connect this skin to the live chat to get real answers.', 'Preview'];
-    setTimeout(() => addBubble(answer, 'bot', source), 300);
+    const answer = samples[question];
+    if (answer) {
+      addBubble(answer[0], 'bot', answer[1]);
+    } else {
+      addBubble('Thanks for your question. Please contact the clinic for an approved answer.', 'bot');
+    }
   }
-  document.querySelectorAll('.chip').forEach(btn => {
-    btn.addEventListener('click', () => ask(btn.dataset.q));
-  });
-  document.getElementById('askForm').addEventListener('submit', e => {
-    e.preventDefault();
+  document.getElementById('askForm').addEventListener('submit', function(event) {
+    event.preventDefault();
     const input = document.getElementById('askInput');
-    ask(input.value.trim());
+    const question = input.value.trim();
+    if (!question) return;
+    ask(question);
     input.value = '';
+  });
+  document.querySelectorAll('.chip').forEach(function(chip) {
+    chip.addEventListener('click', function() {
+      ask(chip.dataset.q);
+    });
   });
 </script>
 </body>
