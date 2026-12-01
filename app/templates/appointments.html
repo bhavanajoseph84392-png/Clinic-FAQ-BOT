@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Appointments - {{ clinic.name }}{% endblock %}
+{% block header_title %}Appointment Requests{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">Requested Visits</h3>
+    <span style="font-size: 0.85rem; color: var(--slate-500);">Confirming a request emails the patient and marks it confirmed</span>
+  </div>
+
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Patient</th>
+          <th>Phone</th>
+          <th>Preferred day and time</th>
+          <th>Status</th>
+          <th>Requested</th>
+          <th style="text-align: right;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if appointments %}
+          {% for item in appointments %}
+          <tr>
+            <td>
+              <div style="font-weight: 600;">{{ item.name }}</div>
+              <div style="font-size: 0.8rem; color: var(--slate-500);">{{ item.patient_email }}</div>
+            </td>
+            <td>{{ item.phone }}</td>
+            <td>{{ item.preferred_time }}</td>
+            <td><span class="badge badge-{{ item.status }}">{{ item.status }}</span></td>
+            <td style="font-size: 0.85rem; color: var(--slate-500);">{{ item.created_at }}</td>
+            <td style="text-align: right;">
+              {% if item.status == 'pending' %}
+              <form method="POST" action="/admin/appointments/{{ item.id }}/confirm" style="display: inline-block;">
+                <button type="submit" class="btn btn-primary btn-sm">Confirm</button>
+              </form>
+              {% else %}
+              <span class="badge badge-ready">Confirmed</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="6" style="text-align: center; color: var(--slate-400); padding: 2rem;">
+              No appointment requests yet. Patients can request a visit from the chat.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

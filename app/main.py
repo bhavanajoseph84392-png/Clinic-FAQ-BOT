@@ -27,6 +27,7 @@ from app.embed import router as embed_router
 from app.privacy import mask_contacts
 from app.validation import is_valid_email
 from app.scheduled import send_weekly_summary
+from app.appointments import list_appointments, confirm_appointment
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -568,6 +569,31 @@ async def add_pending_to_knowledge(id: str, admin: dict = Depends(require_admin)
     clinic_id = admin["clinic_id"]
     add_reply_to_knowledge(clinic_id, id)
     return RedirectResponse(url="/admin/knowledge", status_code=status.HTTP_303_SEE_OTHER)
+
+# ----------------- Appointments -----------------
+
+@app.get("/admin/appointments", response_class=HTMLResponse)
+async def appointments_page(request: Request, admin: dict = Depends(require_admin)):
+    clinic = _get_admin_clinic(admin)
+    clinic_id = clinic["id"]
+    appointments = list_appointments(clinic_id)
+    return templates.TemplateResponse("appointments.html", {
+        "request": request,
+        "clinic": clinic,
+        "appointments": appointments,
+        "active_page": "appointments"
+    })
+
+
+@app.post("/admin/appointments/{id}/confirm")
+async def confirm_appointment_endpoint(id: str, admin: dict = Depends(require_admin)):
+    clinic_id = admin["clinic_id"]
+    try:
+        confirm_appointment(clinic_id, id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    return RedirectResponse(url="/admin/appointments", status_code=status.HTTP_303_SEE_OTHER)
+
 
 # ----------------- Answers & Ratings -----------------
 

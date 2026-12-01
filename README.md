@@ -294,6 +294,7 @@ Update 15: Two static UI skins are available for interviews, separate from the l
 Update 16: Bad answers require a reason (wrong, incomplete or unclear), and Analytics shows a count for each reason.
 Update 17: Each answer shows a 0-100 confidence score, and Settings sets a per-clinic limit (default 70) below which the answer goes to Pending.
 Update 18: Clinic owners can add receptionist logins; receptionists reply to Pending questions but cannot open Settings, API & Webhooks, or edit locked answers.
+Update 19: Patients can request an appointment in chat (name, phone, preferred time), and staff confirm requests on a new Appointments page, which emails the patient.
 
 ## 7. Documentation
 - [What broke and how I fixed it](What_Broke_and_How_I_Fixed_Simple.md)

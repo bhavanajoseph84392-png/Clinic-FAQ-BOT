@@ -14,9 +14,20 @@ from app.privacy import mask_contacts
 from app.jobs import enqueue_job
 from app.learning import BAD_REASONS
 from app.confidence import get_confidence_limit, apply_confidence_limit
+from app.appointments import is_booking_request, start_booking, handle_booking_message
 
 logger = logging.getLogger("clinic_faq.chat")
 router = APIRouter()
+
+
+def _booking_response(result: Dict[str, Any]) -> JSONResponse:
+    return JSONResponse({
+        "question_id": None,
+        "answer_id": None,
+        "text": result["answer"],
+        "kind": result["kind"],
+        "source": result["source_title"],
+    })
 
 
 def alert_clinic_urgent(clinic, session, clinic_id, question_id, question_text):
@@ -116,6 +127,15 @@ async def handle_patient_message(request: Request, slug: str):
 
     if not question_text:
         return JSONResponse(status_code=400, content={"error": "Question cannot be empty"})
+
+    wants_booking = is_booking_request(question_text)
+    if session.get("booking_state") or wants_booking:
+        booking_result = handle_booking_message(clinic_id, session, question_text)
+        if booking_result:
+            return _booking_response(booking_result)
+
+    if wants_booking:
+        return _booking_response(start_booking(clinic_id, session["id"]))
 
     stored_text = mask_contacts(question_text)
 

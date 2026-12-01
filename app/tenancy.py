@@ -42,7 +42,7 @@ def resolve_patient_session(request: Request, clinic_slug: str) -> Tuple[Dict[st
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT id, clinic_id, name, email, expires_at 
+                SELECT id, clinic_id, name, email, expires_at, booking_state
                 FROM session_by_token_hash(%s);
             """, (token_hash,))
             row = cur.fetchone()
@@ -58,7 +58,8 @@ def resolve_patient_session(request: Request, clinic_slug: str) -> Tuple[Dict[st
                 "id": str(row[0]),
                 "clinic_id": session_clinic_id,
                 "name": row[2],
-                "email": row[3]
+                "email": row[3],
+                "booking_state": row[5] if len(row) > 5 else None
             }
             return clinic, session_info
 
