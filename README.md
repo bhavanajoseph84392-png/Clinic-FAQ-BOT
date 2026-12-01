@@ -302,3 +302,6 @@ Update 15: Two static UI skins are available for interviews, separate from the l
 The current app is Skin 1. Two static, front-end-only demo skins are included for interviews; they are not connected to the backend.
 - [Skin 2](ui-skin-2/index.html)
 - [Skin 3](ui-skin-3/index.html)
+
+## Weekly summary button
+- On **Analytics**, click **Send weekly summary now** to email this clinic's weekly summary immediately. The same email is sent automatically every Monday at 9 AM India time by the `weekly-summary` cron job. Covered by `tests/test_weekly_button.py`.

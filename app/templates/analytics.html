@@ -6,6 +6,9 @@
 {% block content %}
 <div style="display: flex; justify-content: flex-end; margin-bottom: 1rem;">
   <a href="/admin/analytics.csv" class="btn btn-secondary btn-sm">Download CSV</a>
+  <form method="post" action="/admin/analytics/send-weekly" style="margin-left:0.5rem;">
+    <button type="submit" class="btn btn-primary btn-sm">Send weekly summary now</button>
+  </form>
 </div>
 
 <!-- Overview KPI Cards -->
