@@ -495,3 +495,41 @@ table.data-table { min-width: 600px; }
     grid-template-columns: 1fr 1fr;
   }
 }
+/* Phone layout for the admin sidebar: menu becomes a 2-column grid, no overlapping labels */
+@media (max-width: 768px) {
+  .app-container {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: static;
+    padding: 0.75rem;
+  }
+
+  .sidebar-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .sidebar-nav .nav-link {
+    white-space: normal;
+    font-size: 0.85rem;
+    padding: 0.5rem;
+    min-width: 0;
+  }
+
+  .sidebar-footer {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.5rem;
+  }
+
+  .top-bar {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+}
