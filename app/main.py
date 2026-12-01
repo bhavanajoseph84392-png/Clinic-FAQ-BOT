@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import get_db, tenant_tx, get_pool, close_pool
 from app.auth import (
     hash_password, verify_password, create_admin_session_cookie_value,
-    require_admin, get_current_admin_optional, COOKIE_NAME, SESSION_MAX_AGE
+    require_admin, require_owner, get_current_admin_optional, COOKIE_NAME, SESSION_MAX_AGE
 )
 from app.tenancy import resolve_clinic_by_slug, resolve_patient_session
 from app.knowledge import extract_text_from_pdf, chunk_text, chunk_price_list
@@ -25,6 +25,7 @@ from app.api_v1 import router as api_router, generate_clinic_api_key
 from app.chat import router as chat_router
 from app.embed import router as embed_router
 from app.privacy import mask_contacts
+from app.validation import is_valid_email
 from app.scheduled import send_weekly_summary
 
 @asynccontextmanager
@@ -179,7 +180,7 @@ async def login_post(
 
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, clinic_id, email, password_hash FROM admin_by_email(%s);", (email,))
+            cur.execute("SELECT id, clinic_id, email, password_hash, role FROM admin_by_email(%s);", (email,))
             user = cur.fetchone()
 
     if not user or not verify_password(user[3], password):
@@ -188,7 +189,8 @@ async def login_post(
 
     clear_login_attempts(email)
     admin_id, clinic_id, user_email = user[0], user[1], user[2]
-    session_cookie = create_admin_session_cookie_value(admin_id, clinic_id, user_email)
+    role = user[4] if len(user) > 4 and user[4] else "owner"
+    session_cookie = create_admin_session_cookie_value(admin_id, clinic_id, user_email, role)
     redirect = RedirectResponse(url="/admin", status_code=status.HTTP_303_SEE_OTHER)
     redirect.set_cookie(COOKIE_NAME, session_cookie, max_age=SESSION_MAX_AGE, httponly=True, samesite="lax", secure=settings.COOKIE_SECURE)
     return redirect
@@ -215,7 +217,8 @@ def _get_admin_clinic(admin: dict) -> dict:
                 "slug": row[2],
                 "contact_email": row[3],
                 "webhook_url": row[4],
-                "webhook_secret": row[5]
+                "webhook_secret": row[5],
+                "role": admin.get("role", "owner")
             }
 
 # ----------------- Admin Dashboard -----------------
@@ -368,6 +371,16 @@ async def edit_knowledge(
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "SELECT is_locked FROM knowledge_items WHERE id = %s AND clinic_id = %s;",
+                (id, clinic_id),
+            )
+            existing = cur.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Knowledge item not found")
+            if (admin.get("role") or "owner") != "owner" and existing[0]:
+                raise HTTPException(status_code=403, detail="Receptionists cannot edit locked answers.")
+
             cur.execute("""
                 UPDATE knowledge_items
                 SET title = %s, body = %s, status = 'processing', error_message = NULL, updated_at = now(),
@@ -426,7 +439,7 @@ async def pending_csv(status: str = "pending", admin: dict = Depends(require_adm
 
 
 @app.get("/admin/settings", response_class=HTMLResponse)
-async def clinic_settings_page(request: Request, saved: str = "", admin: dict = Depends(require_admin)):
+async def clinic_settings_page(request: Request, saved: str = "", error: str = "", admin: dict = Depends(require_owner)):
     clinic = _get_admin_clinic(admin)
     clinic_id = clinic["id"]
     with tenant_tx(clinic_id) as conn:
@@ -452,6 +465,7 @@ async def clinic_settings_page(request: Request, saved: str = "", admin: dict = 
         "confidence_limit": confidence_limit,
         "embed_script": embed_script,
         "saved": saved == "1",
+        "error": error,
         "active_page": "settings",
     })
 
@@ -463,7 +477,7 @@ async def save_clinic_settings(
     opening_time: str = Form(""),
     closing_time: str = Form(""),
     confidence_limit: Optional[str] = Form(None),
-    admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_owner),
 ):
     clinic = _get_admin_clinic(admin)
     clinic_id = clinic["id"]
@@ -508,6 +522,34 @@ async def save_clinic_settings(
                     (parsed_confidence, clinic_id),
                 )
     return RedirectResponse(url="/admin/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/admin/receptionists")
+async def add_receptionist(
+    email: str = Form(...),
+    password: str = Form(...),
+    admin: dict = Depends(require_owner),
+):
+    clinic_id = admin["clinic_id"]
+    email = email.strip().lower()
+    if not is_valid_email(email):
+        return RedirectResponse(url="/admin/settings?error=email", status_code=status.HTTP_303_SEE_OTHER)
+    if len(password) < 8:
+        return RedirectResponse(url="/admin/settings?error=password", status_code=status.HTTP_303_SEE_OTHER)
+
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT admin_email_exists(%s);", (email,))
+            if cur.fetchone()[0]:
+                return RedirectResponse(url="/admin/settings?error=exists", status_code=status.HTTP_303_SEE_OTHER)
+            cur.execute(
+                "SELECT create_receptionist(%s, %s, %s);",
+                (clinic_id, email, hash_password(password)),
+            )
+
+    return RedirectResponse(url="/admin/settings?saved=1", status_code=status.HTTP_303_SEE_OTHER)
+
+
 @app.post("/admin/pending/{id}/reply")
 async def reply_pending(
     id: str,
@@ -729,7 +771,7 @@ async def analytics_csv(admin: dict = Depends(require_admin)):
 # ----------------- API Keys & Webhooks -----------------
 
 @app.get("/admin/api", response_class=HTMLResponse)
-async def api_page(request: Request, admin: dict = Depends(require_admin)):
+async def api_page(request: Request, admin: dict = Depends(require_owner)):
     clinic = _get_admin_clinic(admin)
     clinic_id = clinic["id"]
 
@@ -768,7 +810,7 @@ async def api_page(request: Request, admin: dict = Depends(require_admin)):
 async def create_api_key_endpoint(
     request: Request,
     name: str = Form(...),
-    admin: dict = Depends(require_admin)
+    admin: dict = Depends(require_owner)
 ):
     clinic_id = admin["clinic_id"]
     raw_key, prefix = generate_clinic_api_key(clinic_id, name.strip())
@@ -789,7 +831,7 @@ async def create_api_key_endpoint(
     })
 
 @app.post("/admin/api/keys/{id}/delete")
-async def revoke_api_key_endpoint(id: str, admin: dict = Depends(require_admin)):
+async def revoke_api_key_endpoint(id: str, admin: dict = Depends(require_owner)):
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
@@ -799,7 +841,7 @@ async def revoke_api_key_endpoint(id: str, admin: dict = Depends(require_admin))
     return RedirectResponse(url="/admin/api", status_code=status.HTTP_303_SEE_OTHER)
 
 @app.delete("/admin/api-keys/{id}")
-async def revoke_api_key_delete(id: str, admin: dict = Depends(require_admin)):
+async def revoke_api_key_delete(id: str, admin: dict = Depends(require_owner)):
     clinic_id = admin["clinic_id"]
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
@@ -812,7 +854,7 @@ async def revoke_api_key_delete(id: str, admin: dict = Depends(require_admin)):
 async def update_webhook(
     webhook_url: Optional[str] = Form(None),
     webhook_secret: Optional[str] = Form(None),
-    admin: dict = Depends(require_admin)
+    admin: dict = Depends(require_owner)
 ):
     clinic_id = admin["clinic_id"]
     if webhook_url and is_private_or_local_url(webhook_url):
