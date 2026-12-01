@@ -7,13 +7,26 @@ from app.privacy import mask_contacts
 
 logger = logging.getLogger("clinic_faq.learning")
 
-def rate_answer(clinic_id: str, answer_id: str, value: str, correct_answer: Optional[str] = None, comment: Optional[str] = None) -> Dict[str, Any]:
+BAD_REASONS = ("wrong", "incomplete", "unclear")
+
+def format_bad_reason_counts(rows) -> Dict[str, int]:
+    counts = {reason: 0 for reason in BAD_REASONS}
+    for reason, count in rows:
+        if reason in counts:
+            counts[reason] = int(count)
+    return counts
+
+def rate_answer(clinic_id: str, answer_id: str, value: str, correct_answer: Optional[str] = None, comment: Optional[str] = None, reason: Optional[str] = None) -> Dict[str, Any]:
     value = value.lower()
     if value not in ("good", "bad"):
         raise ValueError("Rating value must be 'good' or 'bad'")
 
     if value == "bad" and not (correct_answer and correct_answer.strip()) and not (comment and comment.strip()):
         raise ValueError("A bad rating requires either a correct answer or an explanatory comment.")
+
+    reason = reason.strip().lower() if isinstance(reason, str) else None
+    if value == "bad" and reason not in BAD_REASONS:
+        raise ValueError("A bad rating requires a reason: wrong, incomplete, or unclear.")
 
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
@@ -32,12 +45,13 @@ def rate_answer(clinic_id: str, answer_id: str, value: str, correct_answer: Opti
 
             # Upsert rating
             cur.execute("""
-                INSERT INTO ratings (clinic_id, answer_id, value, correct_answer, comment)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO ratings (clinic_id, answer_id, value, correct_answer, comment, bad_reason)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (answer_id) WHERE session_id IS NULL DO UPDATE
-                SET value = EXCLUDED.value, correct_answer = EXCLUDED.correct_answer, comment = EXCLUDED.comment, rated_at = now()
+                SET value = EXCLUDED.value, correct_answer = EXCLUDED.correct_answer,
+                    comment = EXCLUDED.comment, bad_reason = EXCLUDED.bad_reason, rated_at = now()
                 RETURNING id;
-            """, (clinic_id, answer_id, value, correct_answer, comment))
+            """, (clinic_id, answer_id, value, correct_answer, comment, reason if value == "bad" else None))
             rating_id = cur.fetchone()[0]
 
             lesson_id = None
@@ -196,6 +210,14 @@ def get_analytics(clinic_id: str) -> Dict[str, Any]:
             cur.execute("SELECT COUNT(*) FROM ratings WHERE value = 'bad' AND clinic_id = %s;", (clinic_id,))
             total_bad = cur.fetchone()[0]
 
+            cur.execute("""
+                SELECT bad_reason, COUNT(*)
+                FROM ratings
+                WHERE clinic_id = %s AND value = 'bad' AND bad_reason IS NOT NULL
+                GROUP BY bad_reason;
+            """, (clinic_id,))
+            bad_reasons = format_bad_reason_counts(cur.fetchall())
+
             cur.execute("SELECT COUNT(*) FROM lessons WHERE clinic_id = %s;", (clinic_id,))
             total_lessons = cur.fetchone()[0]
 
@@ -250,5 +272,6 @@ def get_analytics(clinic_id: str) -> Dict[str, Any]:
             "total_lessons_used": total_lessons_used
         },
         "weekly_data": weekly_data,
-        "top_unanswered": top_unanswered
+        "top_unanswered": top_unanswered,
+        "bad_reasons": bad_reasons
     }

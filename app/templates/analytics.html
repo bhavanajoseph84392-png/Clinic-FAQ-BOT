@@ -30,6 +30,25 @@
     <div class="stat-value" style="color: var(--accent);">{{ analytics.summary.total_lessons_used }}</div>
   </div>
 </div>
+<div class="card" style="margin-bottom: 2rem;">
+  <h3 class="card-title">Why Answers Were Marked Bad</h3>
+  <p style="font-size: 0.85rem; color: var(--slate-500); margin-bottom: 1rem;">Reasons chosen when staff or patients mark an answer Bad</p>
+  <div class="grid-cols-4">
+    <div class="stat-card">
+      <div class="stat-label">Wrong</div>
+      <div class="stat-value">{{ analytics.bad_reasons.wrong }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Incomplete</div>
+      <div class="stat-value">{{ analytics.bad_reasons.incomplete }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Unclear</div>
+      <div class="stat-value">{{ analytics.bad_reasons.unclear }}</div>
+    </div>
+  </div>
+</div>
+
 <!-- Top 5 questions we could not answer -->
 <div class="card" style="margin-bottom: 2rem;">
   <h3 class="card-title">Top 5 Questions We Could Not Answer</h3>

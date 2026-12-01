@@ -44,7 +44,7 @@
     const sendBtn = document.getElementById('sendBtn');
     const slug = "{{ clinic.slug }}";
 
-    async function submitRating(answerId, value, ratingBar) {
+    async function submitRating(answerId, value, ratingBar, reason) {
       const buttons = ratingBar.querySelectorAll('button');
       buttons.forEach((button) => { button.disabled = true; });
 
@@ -52,7 +52,7 @@
         const response = await fetch(`/c/${slug}/answers/${answerId}/rating`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ value })
+          body: JSON.stringify({ value, reason })
         });
         if (!response.ok) throw new Error('Rating failed');
         const thanks = await response.text();
@@ -82,12 +82,30 @@
         ratingBar.style.gap = '0.5rem';
         ratingBar.style.marginTop = '0.5rem';
 
+        const showBadReasons = () => {
+          ratingBar.textContent = 'Why was this answer not useful? ';
+          ratingBar.style.flexWrap = 'wrap';
+          const makeReasonButton = (label, reason) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-secondary btn-sm';
+            button.textContent = label;
+            button.addEventListener('click', () => submitRating(answerId, 'bad', ratingBar, reason));
+            return button;
+          };
+          ratingBar.appendChild(makeReasonButton('Wrong', 'wrong'));
+          ratingBar.appendChild(makeReasonButton('Incomplete', 'incomplete'));
+          ratingBar.appendChild(makeReasonButton('Unclear', 'unclear'));
+        };
+
         const makeRatingButton = (label, value) => {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'btn btn-secondary btn-sm';
           button.textContent = label;
-          button.addEventListener('click', () => submitRating(answerId, value, ratingBar));
+          button.addEventListener('click', value === 'bad'
+            ? showBadReasons
+            : () => submitRating(answerId, value, ratingBar));
           return button;
         };
 

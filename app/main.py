@@ -565,10 +565,11 @@ async def submit_rating(
     value: str = Form(...),
     correct_answer: Optional[str] = Form(None),
     comment: Optional[str] = Form(None),
+    reason: Optional[str] = Form(None),
     admin: dict = Depends(require_admin)
 ):
     clinic_id = admin["clinic_id"]
-    rate_answer(clinic_id, id, value, correct_answer=correct_answer, comment=comment)
+    rate_answer(clinic_id, id, value, correct_answer=correct_answer, comment=comment, reason=reason)
     return RedirectResponse(url="/admin/answers", status_code=status.HTTP_303_SEE_OTHER)
 
 @app.post("/admin/answers/{id}/ask-again", response_class=HTMLResponse)

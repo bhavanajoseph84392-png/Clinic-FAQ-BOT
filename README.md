@@ -291,6 +291,7 @@ Update 8: After-hours questions get a reply promising the next opening time, and
 Update 13: A weekly Monday email gives each clinic bot answers, Pending count, urgent count and its top five unanswered questions.
 Update 14: Mobile-first layout with 768px and 1024px breakpoints, 44px buttons and scrollable tables.
 Update 15: Two static UI skins are available for interviews, separate from the live app.
+Update 16: Bad answers require a reason (wrong, incomplete or unclear), and Analytics shows a count for each reason.
 
 ## 7. Documentation
 - [What broke and how I fixed it](What_Broke_and_How_I_Fixed_Simple.md)

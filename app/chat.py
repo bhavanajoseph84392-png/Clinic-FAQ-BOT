@@ -12,6 +12,7 @@ from app.tenancy import resolve_clinic_by_slug, resolve_patient_session
 from app.rag import answer_question, FALLBACK_MESSAGE, mentions_urgent_symptom
 from app.privacy import mask_contacts
 from app.jobs import enqueue_job
+from app.learning import BAD_REASONS
 
 logger = logging.getLogger("clinic_faq.chat")
 router = APIRouter()
@@ -187,10 +188,12 @@ async def submit_patient_rating(request: Request, slug: str, answer_id: str):
         data = await request.json()
         value = str(data.get("value", "")).strip().lower()
         comment = data.get("comment")
+        reason = data.get("reason")
     else:
         form = await request.form()
         value = str(form.get("value", "")).strip().lower()
         comment = form.get("comment")
+        reason = form.get("reason")
 
     if value not in ("good", "bad"):
         raise HTTPException(status_code=400, detail="Rating value must be 'good' or 'bad'")
@@ -198,6 +201,10 @@ async def submit_patient_rating(request: Request, slug: str, answer_id: str):
     comment = comment.strip() if isinstance(comment, str) and comment.strip() else None
     if value == "bad" and not comment:
         comment = "Patient marked this answer as not helpful"
+
+    reason = reason.strip().lower() if isinstance(reason, str) else None
+    if value == "bad" and reason not in BAD_REASONS:
+        reason = None
 
     with tenant_tx(clinic_id) as conn:
         with conn.cursor() as cur:
@@ -221,5 +228,11 @@ async def submit_patient_rating(request: Request, slug: str, answer_id: str):
                 VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (answer_id, session_id) WHERE session_id IS NOT NULL DO NOTHING;
             """, (clinic_id, answer_id, session_id, value, comment))
+
+            if value == "bad" and reason:
+                cur.execute("""
+                    UPDATE ratings SET bad_reason = %s
+                    WHERE clinic_id = %s AND answer_id = %s AND session_id = %s;
+                """, (reason, clinic_id, answer_id, session_id))
 
     return HTMLResponse("Thanks")
