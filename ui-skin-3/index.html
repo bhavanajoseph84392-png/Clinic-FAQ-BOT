@@ -71,4 +71,27 @@
   }
   function ask(question) {
     if (!question) return;
-    addBubble(question,
+    addBubble(question, 'user');
+    const answer = samples[question];
+    if (answer) {
+      addBubble(answer[0], 'bot', answer[1]);
+    } else {
+      addBubble('Thanks for your question. Please contact the clinic for an approved answer.', 'bot');
+    }
+  }
+  document.getElementById('askForm').addEventListener('submit', function(event) {
+    event.preventDefault();
+    const input = document.getElementById('askInput');
+    const question = input.value.trim();
+    if (!question) return;
+    ask(question);
+    input.value = '';
+  });
+  document.querySelectorAll('.chip').forEach(function(chip) {
+    chip.addEventListener('click', function() {
+      ask(chip.dataset.q);
+    });
+  });
+</script>
+</body>
+</html>
