@@ -857,6 +857,21 @@ async def history_page(request: Request, admin: dict = Depends(require_admin)):
 @app.post("/admin/history/{id}/undo")
 async def undo_history(id: str, admin: dict = Depends(require_admin)):
     clinic_id = admin["clinic_id"]
+    with tenant_tx(clinic_id) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT k.is_locked
+                FROM change_history h
+                JOIN knowledge_items k
+                  ON k.id = h.entity_id AND k.clinic_id = h.clinic_id
+                WHERE h.id = %s AND h.clinic_id = %s AND h.entity_type = 'knowledge';
+            """, (id, clinic_id))
+            locked_item = cur.fetchone()
+            if locked_item and (admin.get("role") or "owner") != "owner" and locked_item[0]:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Receptionists cannot undo changes to locked answers.",
+                )
     try:
         undo_change(clinic_id, id, admin.get("email") or admin.get("name"))
     except ValueError:

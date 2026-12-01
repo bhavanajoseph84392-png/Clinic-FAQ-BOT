@@ -44,10 +44,14 @@
             <td style="font-size: 0.85rem; color: var(--slate-500);">{{ c.changed_by }}</td>
             <td style="text-align: right;">
               {% if c.can_undo %}
+              {% if not clinic or clinic.get('role', 'owner') == 'owner' %}
               <form method="POST" action="/admin/history/{{ c.id }}/undo" style="display: inline;"
                     onsubmit="return confirm('Restore this previous version?');">
                 <button type="submit" class="btn btn-secondary btn-sm">Undo</button>
               </form>
+              {% else %}
+              <span style="font-size: 0.8rem; color: var(--slate-400);">-</span>
+              {% endif %}
               {% else %}
               <span style="font-size: 0.8rem; color: var(--slate-400);">-</span>
               {% endif %}
