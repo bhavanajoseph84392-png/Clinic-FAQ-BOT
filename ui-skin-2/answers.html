@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Skin 2 - Answers</title>
+<title>Staff Chat Log - Lotus Clinic</title>
 <style>
-  :root{--bg:#f4f7ff;--primary:#4f46e5;--muted:#64748b;--ink:#1e293b;}
+  :root{--bg:#f4f7ff;--primary:#4f46e5;--muted:#475569;--ink:#1e293b;}
   *{box-sizing:border-box}
   body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
   .top{background:#fff;padding:1rem;border-bottom:1px solid #e2e8f0}
@@ -16,7 +16,7 @@
   .answer{background:#fff;border-radius:18px;padding:1rem;margin-bottom:1rem;box-shadow:0 10px 25px rgba(79,70,229,.08)}
   .q{font-weight:700}
   .a{margin:.6rem 0;padding:.7rem;background:#eef2ff;border-radius:12px}
-  .src{font-size:.75rem;color:var(--muted)}
+  .src{display:block;margin:.4rem 0 .8rem;font-size:.9rem;font-weight:600;color:var(--muted)}
   .acts{display:flex;gap:.5rem;flex-wrap:wrap}
   .btn{min-height:44px;border:0;border-radius:999px;padding:.5rem 1rem;background:#e0e7ff;color:var(--primary);font-size:1rem}
   @media(min-width:768px){
@@ -30,24 +30,24 @@
 </style>
 </head>
 <body>
-<div class="top"><span class="brand">ClinicFAQ / Skin 2</span></div>
+<div class="top"><span class="brand">ClinicFAQ / Staff Chat Log</span></div>
 <div class="layout">
   <nav>
     <a href="#">Dashboard</a><a href="#">Pending</a><a href="#">Analytics</a>
-    <a class="active" href="#">Answers</a><a href="#">Knowledge</a><a href="#">Settings</a>
+    <a class="active" href="#">Staff Chat Log</a><a href="#">Knowledge</a><a href="#">Settings</a>
   </nav>
   <main>
-    <h1>Recent chatbot answers</h1>
+    <h1>Staff Chat Log: Recent Bot Answers</h1>
     <div class="answer">
       <div class="q">What are your opening hours?</div>
       <div class="a">We are open Monday to Friday, 9 AM to 6 PM.</div>
-      <div class="src">Source: Clinic timings</div>
+      <span class="src">Source: Clinic timings</span>
       <div class="acts"><button class="btn">Good</button><button class="btn">Bad</button><button class="btn">Ask again</button></div>
     </div>
     <div class="answer">
       <div class="q">Do you have parking?</div>
       <div class="a">Free patient parking is behind the building.</div>
-      <div class="src">Source: Clinic team</div>
+      <span class="src">Source: Clinic team</span>
       <div class="acts"><button class="btn">Good</button><button class="btn">Bad</button><button class="btn">Ask again</button></div>
     </div>
   </main>

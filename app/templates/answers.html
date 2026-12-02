@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Answers & Ratings - {{ clinic.name }}{% endblock %}
-{% block header_title %}Answers, Feedback & "Ask Again"{% endblock %}
+{% block title %}Staff Chat Log - {{ clinic.name }}{% endblock %}
+{% block header_title %}Staff Chat Log: Answers, Feedback & "Ask Again"{% endblock %}
 
 {% block content %}
 <div class="card">
   <div class="card-header">
-    <h3 class="card-title">Recent Chatbot Answers & Admin Evaluation</h3>
+    <h3 class="card-title">Staff Chat Log: Recent Bot Answers & Admin Evaluation</h3>
     <span style="font-size: 0.85rem; color: var(--slate-500);">Rate answers to create lessons and test improvements side-by-side</span>
   </div>
 
@@ -25,13 +25,13 @@
       <div style="background: white; border: 1px solid var(--slate-300); border-radius: 0.5rem; padding: 1rem;">
         <span class="badge badge-bad" style="margin-bottom: 0.5rem;">Previous Answer</span>
         <p style="font-size: 0.95rem; color: var(--slate-800); margin-top: 0.5rem;">{{ side_by_side.old_answer.text }}</p>
-        <div style="font-size: 0.75rem; color: var(--slate-500); margin-top: 0.5rem;">Source: {{ side_by_side.old_answer.source_title or 'Clinic team' }}</div>
+        <div style="font-size: 0.85rem; font-weight: 600; color: var(--slate-700); margin-top: 0.5rem;">Source: {{ side_by_side.old_answer.source_title or 'Clinic team' }}</div>
       </div>
       <!-- New Answer -->
       <div style="background: var(--primary-light); border: 1px solid var(--primary-border); border-radius: 0.5rem; padding: 1rem;">
         <span class="badge badge-good" style="margin-bottom: 0.5rem;">New Re-evaluated Answer</span>
         <p style="font-size: 0.95rem; color: var(--slate-900); font-weight: 500; margin-top: 0.5rem;">{{ side_by_side.new_answer.text }}</p>
-        <div style="font-size: 0.75rem; color: var(--primary-hover); margin-top: 0.5rem;">
+        <div style="font-size: 0.85rem; font-weight: 600; color: var(--primary-hover); margin-top: 0.5rem;">
           Source: {{ side_by_side.new_answer.source_title or 'Clinic team' }} 
           {% if side_by_side.new_answer.lesson_used %}
           &bull; <strong>(Approved Lesson Contributed!)</strong>
@@ -68,7 +68,7 @@
         <div style="background: #ffffff; border: 1px solid var(--slate-200); border-radius: 0.5rem; padding: 1rem; margin-bottom: 0.75rem;">
           <strong style="color: var(--slate-500); font-size: 0.8rem; text-transform: uppercase;">Chatbot Answer:</strong>
           <p style="font-size: 0.95rem; color: var(--slate-800); margin-top: 0.25rem;">{{ item.text }}</p>
-          <div style="font-size: 0.75rem; color: var(--slate-500); margin-top: 0.5rem;">
+          <div style="font-size: 0.9rem; color: var(--slate-700); margin-top: 0.5rem;">
             Source: <strong>{{ item.source_title or 'Clinic team' }}</strong> &bull; Generated: {{ item.created_at }}
           </div>
         </div>
