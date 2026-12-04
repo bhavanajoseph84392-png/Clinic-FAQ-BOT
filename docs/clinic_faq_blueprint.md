@@ -209,7 +209,7 @@ flowchart TD
     L -->|no| B{Budget available}
     B -->|no| FB[Fallback and Pending]
     B -->|yes| C{Classify intent}
-    C -->|medical or abuse| FB
+    C -->|medical | FB
     C -->|smalltalk| SM[Fixed greeting]
     C -->|faq| LS{Lesson match}
     LS -->|yes| LN[Return verified lesson]
